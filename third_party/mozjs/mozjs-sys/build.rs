@@ -509,7 +509,11 @@ fn link_static_lib_binaries(build_dir: &Path) {
     }
     if let Some(cxxstdlib) = env::var("CXXSTDLIB").ok() {
         println!("cargo:rustc-link-lib={cxxstdlib}");
-    } else if target.contains("apple") || target.contains("freebsd") || target.contains("ohos") {
+    } else if target.contains("apple")
+        || target.contains("freebsd")
+        || target.contains("ohos")
+        || target.contains("chaos")
+    {
         println!("cargo:rustc-link-lib=c++");
     } else if target.contains("windows") && target.contains("gnu") {
         println!("cargo:rustc-link-lib=stdc++");
@@ -626,6 +630,11 @@ fn get_common_cc(build_dir: &Path, target: BuildTarget) -> cc::Build {
     }
 
     builder.define("STATIC_JS_API", None);
+    // The engine's headers have a branch for chaos, chosen by the macro its compiler
+    // (ports/spidermonkey/chaos-clang) defines; clang knows no chaos triple to define it.
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("chaos") {
+        builder.define("__chaos__", "1");
+    }
     if env::var_os("CARGO_FEATURE_DEBUGMOZJS").is_some() {
         builder
             .define("JS_GC_ZEAL", None)
