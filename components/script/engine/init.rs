@@ -11,7 +11,7 @@ use crate::dom::bindings::conversions::is_dom_proxy;
 use crate::dom::bindings::utils::is_platform_object_static;
 use crate::engine::handle::JSEngineSetup;
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "chaos")))]
 #[expect(unsafe_code)]
 fn raise_file_handle_limit() {
     // Chromium uses 8192 as the maximum number of file handles on macOS, Linux,
@@ -44,7 +44,8 @@ fn raise_file_handle_limit() {
     }
 }
 
-#[cfg(not(unix))]
+/// chaos has no resource limits to raise.
+#[cfg(any(not(unix), target_os = "chaos"))]
 fn raise_file_handle_limit() {}
 
 #[expect(unsafe_code)]
