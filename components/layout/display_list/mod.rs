@@ -1319,7 +1319,8 @@ impl Fragment {
             );
         }
 
-        Self::build_display_list_for_text_selection(fragment, builder, state, line_box_rect);
+        let selected_text =
+            Self::build_display_list_for_text_selection(fragment, builder, state, line_box_rect);
 
         for decoration in [
             TextDecorationLine::UNDERLINE,
@@ -1345,6 +1346,23 @@ impl Fragment {
             rgba(color),
             None,
         );
+
+        // The selected glyphs again, in the `::selection` colour, clipped to the
+        // selection, when that colour is not the text's own.
+        if let Some((selection_rect, selected_color)) = selected_text &&
+            selected_color != color &&
+            let Some(clip_rect) = common.clip_rect.intersection(&selection_rect)
+        {
+            let selected_common = wr::CommonItemProperties { clip_rect, ..common };
+            builder.webrender_display_list_builder.push_text(
+                &selected_common,
+                glyph_bounds,
+                &builder.glyph_buffer,
+                fragment.font_key,
+                rgba(selected_color),
+                None,
+            );
+        }
 
         if builder
             .paint_timing_handler
@@ -1577,11 +1595,9 @@ impl Fragment {
         builder: &mut DisplayListBuilder<'_>,
         state: &TraversalState,
         line_box_rect: &PhysicalRect<Au>,
-    ) {
+    ) -> Option<(LayoutRect, AbsoluteColor)> {
         let run_data = &fragment.run_data;
-        let Some(selection) = *run_data.selection.borrow() else {
-            return;
-        };
+        let selection = (*run_data.selection.borrow())?;
 
         // The selection character range is in pre-transformed character offsets, so use the
         // OffsetMap contained within `run_data` to convert it to post-transformed character
@@ -1591,7 +1607,7 @@ impl Fragment {
         if fragment.character_range_in_dom_node.start > selection_character_range.end ||
             fragment.character_range_in_dom_node.end < selection_character_range.start
         {
-            return;
+            return None;
         }
 
         // When there is an active selection, the line is empty, and there is a forced linebreak,
@@ -1603,7 +1619,7 @@ impl Fragment {
                 .character_range_in_dom_node
                 .contains(&selection_character_range.start)
         {
-            return;
+            return None;
         }
 
         let mut current_character_index = fragment.character_range_in_dom_node.start;
@@ -1674,17 +1690,22 @@ impl Fragment {
                 .wr()
                 .push_rect(&selection_common, selection_rect, rgba(*selection_color));
 
-            return;
+            // Without focus the selection is the unfocused grey and the text
+            // keeps its colour, as the background above does.
+            if !builder.frame_focused {
+                return None;
+            }
+            return Some((selection_rect, *selected_style.get_color()));
         }
 
         if !fragment.run_data.paints_caret {
-            return;
+            return None;
         }
 
         // Never paint a caret when the WebView does not have system focus. This matches
         // the behavior of other browsers.
         if !builder.frame_focused {
-            return;
+            return None;
         }
 
         let insertion_point_rect = Rect::new(
@@ -1722,6 +1743,7 @@ impl Fragment {
             insertion_point_rect,
             property_binding,
         );
+        None
     }
 }
 
