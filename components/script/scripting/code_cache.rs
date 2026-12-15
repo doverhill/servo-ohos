@@ -19,7 +19,7 @@ use std::ffi::CStr;
 use std::ptr;
 use std::time::{Duration, Instant};
 
-use aws_lc_rs::digest::{Context, SHA256, digest};
+use ring::digest::{Context, SHA256, digest};
 use encoding_rs::{Encoding, UTF_8};
 use js::context::JSContext;
 use js::gc::Handle;

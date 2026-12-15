@@ -6,7 +6,7 @@ use std::iter::Filter;
 use std::str::Split;
 use std::sync::LazyLock;
 
-use aws_lc_rs::digest::{self};
+use ring::digest::{self};
 use base64::Engine;
 use net_traits::response::{Response, ResponseBody, ResponseType};
 use regex::Regex;
