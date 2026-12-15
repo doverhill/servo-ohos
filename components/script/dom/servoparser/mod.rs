@@ -17,6 +17,7 @@ use content_security_policy::sandboxing_directive::SandboxingFlagSet;
 #[cfg(feature = "devtools")]
 use devtools_traits::ScriptToDevtoolsControlMsg;
 use dom_struct::dom_struct;
+use embedder_traits::EmbedderMsg;
 use embedder_traits::resources::{self, Resource};
 use encoding_rs::{Encoding, UTF_8};
 use html5ever::buffer_queue::BufferQueue;
@@ -1554,6 +1555,24 @@ impl ParserContext {
         // navigationParams's navigable, navigationParams's id, navigationParams's navigation timing type,
         // and navigationParams's user involvement.
         if let Some(error) = error {
+            // Error pages load like any other, so this is the only sign the embedder
+            // gets that the page it asked for did not.
+            if window.is_top_level() && !matches!(error, NetworkError::LoadCancelled) {
+                let reason = match &error {
+                    NetworkError::SslValidation(reason, _) |
+                    NetworkError::BlobURLStoreError(reason) |
+                    NetworkError::WebsocketConnectionFailure(reason) |
+                    NetworkError::HttpError(reason) |
+                    NetworkError::ResourceLoadError(reason) |
+                    NetworkError::MimeType(reason) |
+                    NetworkError::Crash(reason) => reason.clone(),
+                    other => format!("{other:?}"),
+                };
+                window.send_to_embedder(EmbedderMsg::NotifyLoadFailed(
+                    window.webview_id(),
+                    reason,
+                ));
+            }
             let page = match error {
                 NetworkError::SslValidation(reason, bytes) => {
                     let page = resources::read_string(Resource::BadCertHTML);

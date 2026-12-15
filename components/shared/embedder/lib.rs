@@ -509,6 +509,9 @@ pub enum EmbedderMsg {
     NotifyFullscreenStateChanged(WebViewId, bool),
     /// The [`LoadStatus`] of the Given `WebView` has changed.
     NotifyLoadStatusChanged(WebViewId, LoadStatus),
+    /// The page could not be loaded, for the reason given, and an error page is
+    /// about to take its place.
+    NotifyLoadFailed(WebViewId, String),
     /// Open dialog to select bluetooth device.
     GetSelectedBluetoothDevice(
         WebViewId,
