@@ -24,6 +24,9 @@ use style::Zero;
 use style::color::{AbsoluteColor, ColorSpace};
 use style::computed_values::background_blend_mode::SingleComputedValue as BackgroundBlendMode;
 use style::computed_values::border_image_outset::T as BorderImageOutset;
+use style::computed_values::mask_clip::single_value::T as MaskClip;
+use style::computed_values::mask_mode::single_value::T as MaskMode;
+use style::computed_values::mask_origin::single_value::T as MaskOrigin;
 use style::computed_values::mix_blend_mode::T as ComputedMixBlendMode;
 use style::computed_values::overflow_x::T as ComputedOverflow;
 use style::computed_values::text_decoration_style::T as ComputedTextDecorationStyle;
@@ -34,7 +37,7 @@ use style::properties::longhands::visibility::computed_value::T as Visibility;
 use style::properties::style_structs::Border;
 use style::values::computed::basic_shape::ClipPath as ComputedClipPath;
 use style::values::computed::{
-    BorderImageSideWidth, BorderImageWidth, BorderStyle, LengthPercentage,
+    BorderImageSideWidth, BorderImageWidth, BorderStyle, Image, LengthPercentage,
     NonNegativeLengthOrNumber, NumberOrPercentage, OutlineStyle,
 };
 use style::values::generics::NonNegative;
@@ -54,7 +57,7 @@ use webrender_api::{
 };
 use wr::units::LayoutVector2D;
 
-use crate::context::{ImageResolver, ResolvedImage};
+use crate::context::{ImageResolver, ResolveImageError, ResolvedImage};
 use crate::display_list::background::BackgroundPainter;
 use crate::display_list::conversions::FilterToWebRender;
 pub(crate) use crate::display_list::conversions::ToWebRender;
@@ -192,6 +195,17 @@ impl InspectorHighlight {
             state: None,
         }
     }
+}
+
+/// Whether a `mask-image` refers to an element of an SVG document, as `url(#mask)` does,
+/// rather than to an image. Computed URLs are resolved, so one into the page itself can
+/// only be told by its fragment; in a `data:` URL a fragment means nothing.
+fn names_svg_mask(image: &Image) -> bool {
+    let Image::Url(url) = image else {
+        return false;
+    };
+    url.url()
+        .is_some_and(|url| url.scheme() != "data" && url.fragment().is_some())
 }
 
 impl DisplayListBuilder<'_> {
@@ -521,7 +535,8 @@ impl DisplayListBuilder<'_> {
                     effects.backdrop_filter.0.is_empty() &&
                     effects.opacity == 1.0 &&
                     effects.mix_blend_mode == ComputedMixBlendMode::Normal &&
-                    style.get_svg().clip_path == ComputedClipPath::None
+                    style.get_svg().clip_path == ComputedClipPath::None &&
+                    !style.get_svg().has_mask_image()
                 {
                     return false;
                 }
@@ -562,6 +577,7 @@ impl DisplayListBuilder<'_> {
             ClipId::INVALID => None,
             clip_id => Some(self.clip_chain_id(clip_id)),
         };
+        let clip_chain_id = self.mask_clip_chain(stacking_context, clip_chain_id);
         let spatial_id = self.spatial_id(stacking_context.scroll_tree_node_id);
 
         self.wr().push_stacking_context(
@@ -578,6 +594,92 @@ impl DisplayListBuilder<'_> {
         );
 
         true
+    }
+
+    /// Extend the clip chain of a stacking context with the `mask-image` of its fragment.
+    ///
+    /// The result is only for the stacking context itself: WebRender applies an image mask
+    /// to the surface of a stacking context and panics when it finds one in the clip chain
+    /// of an ordinary primitive, so nothing painted inside may inherit it.
+    ///
+    /// A mask that is a gradient, that takes the luminance of its image, that names an SVG
+    /// `<mask>` in the document or that has several layers is not supported, and leaves
+    /// the fragment unmasked.
+    fn mask_clip_chain(
+        &mut self,
+        stacking_context: &StackingContext,
+        parent: Option<ClipChainId>,
+    ) -> Option<ClipChainId> {
+        let StackingContextFragments::Fragment(fragment) = &stacking_context.fragment else {
+            return parent;
+        };
+        let fragment = fragment.with_style();
+        let style = fragment.style();
+        let svg = style.get_svg();
+        let [mask_image] = &*svg.mask_image.0 else {
+            return parent;
+        };
+        if matches!(mask_image, Image::None) ||
+            names_svg_mask(mask_image) ||
+            svg.mask_mode.0.first() == Some(&MaskMode::Luminance)
+        {
+            return parent;
+        }
+
+        let fragment_builder =
+            BuilderForBoxFragment::new(&fragment, stacking_context.containing_block_origin);
+        let node = fragment.base.tag.map(|tag| tag.node);
+        let mask = match self.image_resolver.resolve_image(node, mask_image) {
+            Ok(ResolvedImage::Image { image, size, .. }) => {
+                let positioning_area =
+                    match background::get_cyclic(&svg.mask_origin.0, 0) {
+                        MaskOrigin::ContentBox => *fragment_builder.content_rect(),
+                        MaskOrigin::PaddingBox => *fragment_builder.padding_rect(),
+                        MaskOrigin::BorderBox => fragment_builder.border_rect,
+                    };
+                let rect = background::layout_mask(
+                    positioning_area,
+                    NaturalSizes::from_width_and_height(size.width, size.height),
+                    background::get_cyclic(&svg.mask_size.0, 0),
+                    background::get_cyclic(&svg.mask_position_x.0, 0),
+                    background::get_cyclic(&svg.mask_position_y.0, 0),
+                );
+                let scale = self.device_pixel_ratio.get();
+                let preferred_size =
+                    Size2D::new(rect.width() * scale, rect.height() * scale).to_i32();
+                self.image_resolver
+                    .image_key_from_cached_image(&image, preferred_size, node)
+                    .filter(|_| !rect.is_empty())
+                    .map(|image| wr::ImageMask { image, rect })
+            },
+            Ok(ResolvedImage::Gradient(_) | ResolvedImage::Color(_)) |
+            Err(ResolveImageError::NotImplementedYet) => return parent,
+            // An image that is still loading, or that could not be loaded, masks
+            // everything out: a mask layer without an image is transparent black. The
+            // page is painted again once the image arrives.
+            Err(_) => None,
+        };
+
+        let painting_area = match background::get_cyclic(&svg.mask_clip.0, 0) {
+            MaskClip::ContentBox => *fragment_builder.content_rect(),
+            MaskClip::PaddingBox => *fragment_builder.padding_rect(),
+            MaskClip::BorderBox | MaskClip::BorderArea | MaskClip::Text => {
+                fragment_builder.border_rect
+            },
+        };
+        let spatial_id = self.spatial_id(stacking_context.scroll_tree_node_id);
+        let Some(mask) = mask else {
+            let nothing = self.wr().define_clip_rect(spatial_id, LayoutRect::zero());
+            return Some(self.wr().define_clip_chain(parent, [nothing]));
+        };
+        let area_clip = self.wr().define_clip_rect(spatial_id, painting_area);
+        let mask_clip =
+            self.wr()
+                .define_clip_image_mask(spatial_id, mask, &[], wr::FillRule::Nonzero);
+        Some(
+            self.wr()
+                .define_clip_chain(parent, [area_clip, mask_clip]),
+        )
     }
 
     fn common_properties(
