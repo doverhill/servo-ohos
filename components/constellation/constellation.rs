@@ -4135,6 +4135,14 @@ where
             // The initial about:blank is not a navigation; the embedder only
             // cares about a navigation that follows it.
             self.handle_allow_navigation_response(source_id, true);
+        } else if self
+            .pipelines
+            .get(&source_id)
+            .is_some_and(|pipeline| pipeline.browsing_context_id != webview_id)
+        {
+            // A frame's navigation stays inside its page. The embedder decides
+            // where the page goes, and the request would not say which this is.
+            self.handle_allow_navigation_response(source_id, true);
         } else {
             // Allow the embedder to handle the url itself
             self.constellation_to_embedder_proxy.send(
