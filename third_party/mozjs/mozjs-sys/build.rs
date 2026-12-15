@@ -75,6 +75,25 @@ fn main() {
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let build_dir = out_dir.join("build");
 
+    // An engine that SpiderMonkey's own configure and make have built already, in this
+    // object directory, for a target this script cannot configure for: chaos's, whose
+    // ports/spidermonkey/build_engine.sh makes it. Only the glue and the bindings are
+    // made here, against its headers and its configuration.
+    println!("cargo:rerun-if-env-changed=MOZJS_OBJECT_DIRECTORY");
+    if let Some(object_directory) = env::var_os("MOZJS_OBJECT_DIRECTORY") {
+        let engine = PathBuf::from(object_directory);
+        let library = join_path(&engine, "js/src/build/libjs_static.a");
+        assert!(library.exists(), "{} is missing", library.display());
+        println!("cargo:rerun-if-changed={}", library.display());
+        fs::create_dir_all(&build_dir).expect("could not create build dir");
+        build(&engine, &build_dir, BuildTarget::JSApi);
+        build_bindings(&engine, &build_dir, BuildTarget::JSApi);
+        build(&engine, &build_dir, BuildTarget::JSGlue);
+        build_bindings(&engine, &build_dir, BuildTarget::JSGlue);
+        link_static_lib_binaries(&engine);
+        return;
+    }
+
     // Check if we can link with pre-built archive, and decide if it needs to build from source.
     let mut build_from_source = should_build_from_source();
     if !build_from_source {
@@ -104,10 +123,10 @@ fn main() {
         // TODO: use this and remove `no-rust-unicode-bidi.patch`
         // cbindgen_bidi(&build_dir);
         build_spidermonkey(&build_dir);
-        build(&build_dir, BuildTarget::JSApi);
-        build_bindings(&build_dir, BuildTarget::JSApi);
-        build(&build_dir, BuildTarget::JSGlue);
-        build_bindings(&build_dir, BuildTarget::JSGlue);
+        build(&build_dir, &build_dir, BuildTarget::JSApi);
+        build_bindings(&build_dir, &build_dir, BuildTarget::JSApi);
+        build(&build_dir, &build_dir, BuildTarget::JSGlue);
+        build_bindings(&build_dir, &build_dir, BuildTarget::JSGlue);
 
         // If this env variable is set, create the compressed tarball of spidermonkey.
         if env::var_os("MOZJS_CREATE_ARCHIVE").is_some() {
@@ -340,8 +359,9 @@ fn is_buggy_make_version() -> bool {
     }
 }
 
-fn build(build_dir: &Path, target: BuildTarget) {
-    let mut build = get_common_cc(build_dir, target);
+/// Compiles `target` against the engine in `engine_dir`, into `build_dir`.
+fn build(engine_dir: &Path, build_dir: &Path, target: BuildTarget) {
+    let mut build = get_common_cc(engine_dir, target);
     build.file(target.path());
 
     if let Ok(android_api) = env::var("ANDROID_API_LEVEL").as_deref() {
@@ -355,7 +375,7 @@ fn build(build_dir: &Path, target: BuildTarget) {
 ///
 /// To add or remove which functions, types, and variables get bindings
 /// generated, see the `const` configuration variables in the `bindings` module.
-fn build_bindings(build_dir: &Path, target: BuildTarget) {
+fn build_bindings(engine_dir: &Path, build_dir: &Path, target: BuildTarget) {
     // By default, constructors, destructors and methods declared in .h files are inlined,
     // so their symbols aren't available. Adding the -fkeep-inlined-functions option
     // causes the jsapi library to bloat from 500M to 6G, so that's not an option.
@@ -378,7 +398,7 @@ fn build_bindings(build_dir: &Path, target: BuildTarget) {
 
     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap();
 
-    let mut cc_rs_builder = get_common_cc(build_dir, target);
+    let mut cc_rs_builder = get_common_cc(engine_dir, target);
     cc_rs_builder.define("RUST_BINDGEN", None);
     let is_msvc = cc_rs_builder.get_compiler().is_like_msvc();
     if is_msvc {
