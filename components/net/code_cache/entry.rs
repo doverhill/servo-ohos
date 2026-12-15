@@ -16,7 +16,7 @@
 //! SpiderMonkey's decoder trusts its input, so nothing is handed to it unless the whole record,
 //! digest included, checks out.
 
-use aws_lc_rs::digest::{SHA256, SHA256_OUTPUT_LEN, digest};
+use ring::digest::{SHA256, SHA256_OUTPUT_LEN, digest};
 use net_traits::code_cache::{CodeCacheKey, CodeCacheValidation};
 
 const MAGIC: &[u8; 4] = b"SVJC";
