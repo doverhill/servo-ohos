@@ -16,7 +16,7 @@ use crate::properties::{
     ComputedValues, restyle_damage_rebuild_box, restyle_damage_rebuild_stacking_context,
     restyle_damage_recalculate_overflow, restyle_damage_repaint, style_structs,
 };
-use crate::values::computed::Perspective;
+use crate::values::computed::{Image, Perspective};
 use crate::values::computed::basic_shape::ClipPath;
 use crate::values::generics::transform::{GenericRotate, GenericScale, GenericTranslate};
 use std::fmt;
@@ -198,7 +198,18 @@ impl ComputedValues {
         self.get_effects().opacity != 1.0
             || self.get_effects().mix_blend_mode != MixBlendMode::Normal
             || self.get_svg().clip_path != ClipPath::None
+            || self.get_svg().has_mask_image()
             || self.get_box().isolation == Isolation::Isolate
+    }
+}
+
+impl style_structs::SVG {
+    /// Whether any layer of `mask-image` is something other than `none`.
+    pub fn has_mask_image(&self) -> bool {
+        self.mask_image
+            .0
+            .iter()
+            .any(|image| !matches!(image, Image::None))
     }
 }
 
