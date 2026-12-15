@@ -250,7 +250,12 @@ impl Painter {
                 enable_aa: pref!(gfx_text_antialiasing_enabled),
                 enable_subpixel_aa: pref!(gfx_subpixel_text_antialiasing_enabled),
                 allow_texture_swizzling: pref!(gfx_texture_swizzling_enabled),
-                enable_dithering: true,
+                // SWGL has neither the dithering shader nor the quad clear.
+                enable_dithering: !cfg!(target_os = "chaos"),
+                clear_caches_with_quads: !cfg!(target_os = "chaos"),
+                // Rows top first, the order a chaos surface takes, so SWGL
+                // draws into the shown buffer and nothing is flipped or copied.
+                surface_origin_is_top_left: cfg!(target_os = "chaos"),
                 clear_color,
                 upload_method,
                 workers,
