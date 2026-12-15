@@ -24,7 +24,12 @@ impl FontIdentifier {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
+#[cfg(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "freebsd",
+    target_os = "chaos"
+))]
 mod platform {
     use std::fs::File;
     use std::path::{Path, PathBuf};

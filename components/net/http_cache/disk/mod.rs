@@ -105,7 +105,7 @@ fn automatic_cache_size(dir: &Path) -> u64 {
     (preferred * CACHE_SIZE_SCALE).min(MAX_CACHE_SIZE * CACHE_SIZE_SCALE)
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "chaos")))]
 #[allow(unsafe_code)]
 fn available_bytes(dir: &Path) -> Option<u64> {
     use std::ffi::CString;
@@ -121,7 +121,8 @@ fn available_bytes(dir: &Path) -> Option<u64> {
     (stats.f_bavail as u64).checked_mul(stats.f_frsize as u64)
 }
 
-#[cfg(not(unix))]
+// No filesystem protocol on chaos reports free space.
+#[cfg(any(not(unix), target_os = "chaos"))]
 fn available_bytes(_dir: &Path) -> Option<u64> {
     None
 }
@@ -149,7 +150,14 @@ impl DirectoryLock {
     }
 }
 
-#[cfg(unix)]
+/// chaos has no advisory file locks, so a directory cannot be claimed and the
+/// store stays in memory.
+#[cfg(target_os = "chaos")]
+fn lock_exclusively(_file: &File) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+#[cfg(all(unix, not(target_os = "chaos")))]
 #[allow(unsafe_code)]
 fn lock_exclusively(file: &File) -> io::Result<()> {
     use std::os::fd::AsRawFd;
