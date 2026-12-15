@@ -166,19 +166,13 @@ impl<'a> BackgroundPainter<'a> {
     }
 }
 
-pub(super) fn layout_layer(
-    fragment_builder: &super::BuilderForBoxFragment,
-    painter: &BackgroundPainter,
-    builder: &mut DisplayListBuilder,
-    state: &TraversalState,
-    layer_index: usize,
+/// The size of one tile of a `background-image` or `mask-image` layer, before
+/// `background-repeat: round` adjusts it.
+fn tile_size(
+    size: &Size,
+    positioning_area: units::LayoutRect,
     natural_sizes: NaturalSizes,
-) -> Option<BackgroundLayer> {
-    let painting_area = painter.painting_area(fragment_builder, builder, layer_index);
-    let positioning_area = painter.positioning_area(fragment_builder, builder, layer_index);
-    let common =
-        painter.common_properties(fragment_builder, builder, state, layer_index, painting_area);
-
+) -> units::LayoutSize {
     // https://drafts.csswg.org/css-backgrounds/#background-size
     enum ContainOrCover {
         Contain,
@@ -204,8 +198,7 @@ pub(super) fn layout_layer(
         tile_size
     };
 
-    let b = painter.style.get_background();
-    let mut tile_size = match get_cyclic(&b.background_size.0, layer_index) {
+    match size {
         Size::Contain => size_contain_or_cover(ContainOrCover::Contain),
         Size::Cover => size_contain_or_cover(ContainOrCover::Cover),
         Size::ExplicitSize { width, height } => {
@@ -251,8 +244,55 @@ pub(super) fn layout_layer(
                 (None, None) => size_contain_or_cover(ContainOrCover::Contain),
             }
         },
-    };
+    }
+}
 
+/// Where a `mask-image` layer puts its image. `mask-position` and `mask-size` work as
+/// their `background` counterparts do. Only the tile at `mask-position` is placed, since
+/// WebRender's image masks do not repeat.
+pub(super) fn layout_mask(
+    positioning_area: units::LayoutRect,
+    natural_sizes: NaturalSizes,
+    size: &Size,
+    position_x: &LengthPercentage,
+    position_y: &LengthPercentage,
+) -> units::LayoutRect {
+    let tile_size = tile_size(size, positioning_area, natural_sizes);
+    let offset = |position: &LengthPercentage, area: f32, tile: f32| {
+        position
+            .to_used_value(Au::from_f32_px(area - tile))
+            .to_f32_px()
+    };
+    let area = positioning_area.size();
+    units::LayoutRect::from_origin_and_size(
+        positioning_area.min +
+            Vector2D::new(
+                offset(position_x, area.width, tile_size.width),
+                offset(position_y, area.height, tile_size.height),
+            ),
+        tile_size,
+    )
+}
+
+pub(super) fn layout_layer(
+    fragment_builder: &super::BuilderForBoxFragment,
+    painter: &BackgroundPainter,
+    builder: &mut DisplayListBuilder,
+    state: &TraversalState,
+    layer_index: usize,
+    natural_sizes: NaturalSizes,
+) -> Option<BackgroundLayer> {
+    let painting_area = painter.painting_area(fragment_builder, builder, layer_index);
+    let positioning_area = painter.positioning_area(fragment_builder, builder, layer_index);
+    let common =
+        painter.common_properties(fragment_builder, builder, state, layer_index, painting_area);
+
+    let b = painter.style.get_background();
+    let mut tile_size = tile_size(
+        get_cyclic(&b.background_size.0, layer_index),
+        positioning_area,
+        natural_sizes,
+    );
     if tile_size.width == 0.0 || tile_size.height == 0.0 {
         return None;
     }
