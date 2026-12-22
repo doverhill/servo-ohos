@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jonathan Schwender <schwenderjonathan@gmail.com>
+Date: Tue, 22 Dec 2026 15:26:58 +0000
+Subject: [PATCH] docs: record patches 182 to 183 in the stack manifest
+
+The servo-quickjs bump for NaN-boxed values (182), tier B with CI
+coverage like the earlier bumps: a pin change runs the QuickJS build,
+its devtools tests and the whole QuickJS WPT suite.
+
+Validation: `uv run docs/ohos-sync/check_stack.py base/2026-11-09` and `uv run docs/ohos-sync/check_integrity.py` pass. Builds and tests: see 182.
+AI-assisted: Yes (agent session; written by the agent)
+Signed-off-by: Jonathan Schwender <schwenderjonathan@gmail.com>
+---
+ docs/ohos-sync/STACK.md | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/docs/ohos-sync/STACK.md b/docs/ohos-sync/STACK.md
+index 3761018bcfe..c7ffe0506f9 100644
+--- a/docs/ohos-sync/STACK.md
++++ b/docs/ohos-sync/STACK.md
+@@ -205,6 +205,8 @@ those scripts (they need network access). `check_stack.py` runs each with
+ 179. `docs: record patches 168 to 179 in the stack manifest` — B · none · watch: -
+ 180. `mach: Enable js-quickjs for the packages a -p command selects` — B · CI · watch: -
+ 181. `docs: record patches 180 to 181 in the stack manifest` — B · none · watch: -
++182. `quickjs: Bump servo-quickjs for NaN-boxed values` — B · CI · watch: -
++183. `docs: record patches 182 to 183 in the stack manifest` — B · none · watch: -
+ 
+ ## Sync log
+ 

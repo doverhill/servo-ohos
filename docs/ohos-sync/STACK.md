@@ -205,6 +205,8 @@ those scripts (they need network access). `check_stack.py` runs each with
 179. `docs: record patches 168 to 179 in the stack manifest` — B · none · watch: -
 180. `mach: Enable js-quickjs for the packages a -p command selects` — B · CI · watch: -
 181. `docs: record patches 180 to 181 in the stack manifest` — B · none · watch: -
+182. `quickjs: Bump servo-quickjs for NaN-boxed values` — B · CI · watch: -
+183. `docs: record patches 182 to 183 in the stack manifest` — B · none · watch: -
 
 ## Sync log
 

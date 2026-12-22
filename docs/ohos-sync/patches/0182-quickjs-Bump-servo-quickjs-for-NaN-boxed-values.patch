@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jonathan Schwender <schwenderjonathan@gmail.com>
+Date: Tue, 22 Dec 2026 15:13:15 +0000
+Subject: [PATCH] quickjs: Bump servo-quickjs for NaN-boxed values
+
+servo-quickjs 3f87636 brings, since f581d49:
+
+- openharmony-rs/servo-quickjs#52: values are NaN-boxed into 8 bytes on
+  x86_64 and on aarch64 OpenHarmony, where every pointer is checked when
+  it is first boxed, and QuickJS is compiled at -O2 when the profile
+  optimizes for size, as production does. On a HiHope DAYU200, a
+  React/Vue start-up workload set takes 3.2% less CPU time with -O2, for
+  219 KB more code, and another 3.7% less with NaN boxing, which also
+  shrinks the JS heap after GC by 3% to 25% (engine alone, as measured
+  in the commits of that pull request). It also fixes the quotient of
+  -2147483648n / -1n and the sign of a formatted NaN.
+- Ropes are flattened before they reach the shim's proxy traps and
+  native calls. Setting a dataset property to a concatenated string of
+  more than 8192 characters panicked before.
+- Stencils of scripts and modules can be encoded and decoded, which the
+  JavaScript bytecode cache needs. QuickJS builds keep using
+  code_cache_unsupported.rs until a follow-up enables the cache.
+
+Validation: Linux release build with `--js-engine quickjs`: `./mach smoketest` and `./mach test-devtools` (102 passed, 7 expected failures) pass, and so does tests/gc/lazy-binding/run.sh on a build with `alloc_stub,materialize_stats,js/lazy-binding`. `./mach build --ohos --profile checked-release --js-engine quickjs` builds and packages a signed HAP; it was not run on a device. The SpiderMonkey builds don't read the changed file. WPT was not run on this commit locally: CI runs the whole QuickJS suite for a pin change.
+AI-assisted: Yes (agent session; the agent bumped the pin, wrote this message and ran the checks above)
+Signed-off-by: Jonathan Schwender <schwenderjonathan@gmail.com>
+---
+ support/quickjs/cargo-config.toml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/support/quickjs/cargo-config.toml b/support/quickjs/cargo-config.toml
+index 16ab3519044..107c4e48e93 100644
+--- a/support/quickjs/cargo-config.toml
++++ b/support/quickjs/cargo-config.toml
+@@ -10,4 +10,4 @@
+ SERVO_QUICKJS_DEBUGGER = "1"
+ 
+ [patch.crates-io]
+-mozjs = { git = "https://github.com/openharmony-rs/servo-quickjs.git", rev = "f581d497379c2004ab83fd835478ebb340ed9a5b" }
++mozjs = { git = "https://github.com/openharmony-rs/servo-quickjs.git", rev = "3f87636a1ad9e5fd819ef67c52c5956e27517ee4" }
